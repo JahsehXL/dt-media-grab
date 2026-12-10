@@ -1,0 +1,23 @@
+# 抓包代理的运行时产物
+state/
+urls.txt
+*.log
+
+# 下载下来的东西不要进仓库
+downloads/
+*.mp4
+*.mkv
+*.ts
+*.m4s
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# 编辑器
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
