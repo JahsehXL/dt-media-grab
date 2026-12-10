@@ -12,6 +12,21 @@
 
 > 它只能拿到**你当前设备本来就能播放**的流，不会凭空产生访问权限。请仅用于备份你本人有权访问的内容，并自行确认使用方式符合所在平台的服务条款。
 
+**English** — A one-click Windows tool that saves videos which desktop clients only let you *stream*
+(no export button). It puts a local mitmproxy in front of the system proxy, records the HLS manifest and
+segment URLs the player itself requests, downloads the segments in parallel with .NET `HttpClient`, and
+remuxes them losslessly with ffmpeg. No screen recording, no virtual audio device, no process injection.
+Double-click `start.cmd`, open each video once, double-click `stop.cmd`. Requires PowerShell 7 and
+Python 3.9+ (mitmproxy is auto-installed); ffmpeg is optional. MIT licensed.
+
+### 和常见的替代做法比
+
+| 做法 | 画质 | 要不要一直开着看 | 音轨 | 备注 |
+| --- | --- | --- | --- | --- |
+| 屏幕录制 | 二次压缩，会糊 | 要，得看完全集 | 要虚拟声卡，常拿不到声 | 最慢最差 |
+| 浏览器插件嗅探 | 插件给什么算什么 | 要 | 多数只有视频轨 | 对桌面客户端无效 |
+| **本项目** | 流本身的画质，无二次损失 | **不用**，点开 1 秒即可 | 原音轨一起拿 | 只取客户端已授权的流 |
+
 ---
 
 ## 快速开始
