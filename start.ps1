@@ -228,10 +228,15 @@ function Install-Ca {
 function Remove-Ca {
     $found = Get-ChildItem 'Cert:\CurrentUser\Root' -ErrorAction SilentlyContinue |
              Where-Object { $_.Subject -match 'mitmproxy' }
+    if (-not $found) { return $false }
     foreach ($cert in $found) {
-        Remove-Item -LiteralPath $cert.PSPath -Force -ErrorAction SilentlyContinue
+        # 直接 Remove-Item 删当前用户根存储会弹系统确认框，脚本里没法交互，改用 certutil
+        & certutil -user -delstore Root $cert.Thumbprint 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Remove-Item -LiteralPath $cert.PSPath -Force -ErrorAction SilentlyContinue
+        }
     }
-    return [bool]$found
+    return $true
 }
 
 # ---------------------------------------------------------------- 系统代理
