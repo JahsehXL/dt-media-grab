@@ -609,7 +609,7 @@ try {
             $usedNames[$target] = $true
             $finalName = [IO.Path]::GetFileName($target)
 
-            Write-Log "M3U8 $finalName $url"
+            Write-Log "MEDIA $finalName $url"
             Add-Content -LiteralPath $QueueFile -Value ("$url`t$finalName") -Encoding UTF8
 
             $item = [pscustomobject]@{ Url = $url; Out = $target; Label = $finalName }

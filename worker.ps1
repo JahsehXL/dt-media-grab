@@ -120,6 +120,50 @@ public static class HlsDl
                 src.CopyTo(dst);
         }
     }
+
+    /// 探测地址返回的是 HLS 清单还是直链媒体：
+    /// 是清单 -> 返回清单文本；是直链媒体（如 video/mp4）-> 直接把响应体落盘到 savePath 并返回 null
+    public static string GetPlaylistOrSave(string url, string referer, string savePath)
+    {
+        using (var client = Make(referer, 2))
+        using (var resp = client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult())
+        {
+            resp.EnsureSuccessStatusCode();
+            string ct = (resp.Content.Headers.ContentType != null && resp.Content.Headers.ContentType.MediaType != null)
+                ? resp.Content.Headers.ContentType.MediaType.ToLowerInvariant() : "";
+            using (var src = resp.Content.ReadAsStreamAsync().GetAwaiter().GetResult())
+            {
+                byte[] head = new byte[16];
+                int n = 0, r;
+                while (n < head.Length && (r = src.Read(head, n, head.Length - n)) > 0) n += r;
+
+                // m3u8 可能带 UTF-8 BOM，跳过 BOM 再判断魔数
+                int off = (n >= 3 && head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF) ? 3 : 0;
+                bool playlist = ct.Contains("mpegurl") || ct.Contains("m3u")
+                    || (n - off >= 7 && head[off] == (byte)'#' && head[off + 1] == (byte)'E'
+                        && head[off + 2] == (byte)'X' && head[off + 3] == (byte)'T'
+                        && head[off + 4] == (byte)'M' && head[off + 5] == (byte)'3'
+                        && head[off + 6] == (byte)'U');
+
+                if (!playlist)
+                {
+                    using (var dst = new FileStream(savePath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
+                    {
+                        if (n > 0) dst.Write(head, 0, n);
+                        src.CopyTo(dst);
+                    }
+                    return null;
+                }
+
+                using (var ms = new MemoryStream())
+                {
+                    if (n > 0) ms.Write(head, 0, n);
+                    src.CopyTo(ms);
+                    return Encoding.UTF8.GetString(ms.ToArray());
+                }
+            }
+        }
+    }
 }
 '@
 }
@@ -130,10 +174,14 @@ function ConvertTo-SignedUrl([string]$Url) {
 }
 
 # ---------------------------------------------------------------- 清单解析
-function Resolve-Segments([string]$ManifestUrl, [int]$Depth = 0) {
+function Resolve-Segments([string]$ManifestUrl, [int]$Depth = 0, [string]$Text = '') {
     if ($Depth -gt 3) { throw '主清单嵌套过深' }
-    $text = [HlsDl]::Get($ManifestUrl, $Referer)
+    $text = $Text
+    if (-not $text) { $text = [HlsDl]::Get($ManifestUrl, $Referer) }
     if (-not $text) { throw '清单内容为空' }
+    $text = $text.TrimStart([char]0xFEFF)
+    $preview = ($text.Substring(0, [Math]::Min(80, $text.Length)) -replace '\s', ' ')
+    if ($text -notmatch '^\s*#EXTM3U') { throw "不是有效的 m3u8 清单（开头: $preview）" }
 
     $lines = $text -split "`r?`n"
 
@@ -144,7 +192,8 @@ function Resolve-Segments([string]$ManifestUrl, [int]$Depth = 0) {
             for ($j = $i + 1; $j -lt $lines.Count; $j++) {
                 $candidate = $lines[$j].Trim()
                 if (-not $candidate -or $candidate.StartsWith('#')) { continue }
-                $child = [Uri]::new([Uri]$ManifestUrl, $candidate).AbsoluteUri
+                try { $child = [Uri]::new([Uri]$ManifestUrl, $candidate).AbsoluteUri }
+                catch { throw "子清单地址无法解析: $candidate" }
                 return Resolve-Segments $child ($Depth + 1)
             }
         }
@@ -154,7 +203,9 @@ function Resolve-Segments([string]$ManifestUrl, [int]$Depth = 0) {
     foreach ($line in $lines) {
         $item = $line.Trim()
         if (-not $item -or $item.StartsWith('#')) { continue }
-        $list.Add([Uri]::new([Uri]$ManifestUrl, $item).AbsoluteUri)
+        try { $abs = [Uri]::new([Uri]$ManifestUrl, $item).AbsoluteUri }
+        catch { throw "分片地址无法解析: $item" }
+        $list.Add($abs)
     }
     return $list.ToArray()
 }
@@ -230,7 +281,22 @@ if ($ListFile) {
     Write-Log "离线列表: $($segments.Count) 个分片"
 } else {
     if (-not $Manifest) { throw '必须给 -Manifest 或 -ListFile' }
-    $segments = @(Resolve-Segments (ConvertTo-SignedUrl $Manifest))
+    $manifestUrl = ConvertTo-SignedUrl $Manifest
+    $part = "$Out.part"
+    $text = [HlsDl]::GetPlaylistOrSave($manifestUrl, $Referer, $part)
+    if ($null -eq $text) {
+        # 直链媒体（如新版钉钉播放器直接返回 video/mp4）：响应体已经整段落盘到 .part
+        if (-not (Test-Path $part) -or (Get-Item $part).Length -lt 1024) { throw "直链下载失败或内容过小: $Out" }
+        $targetParent = Split-Path -Parent $Out
+        if ($targetParent) { New-Item -ItemType Directory -Force -Path $targetParent | Out-Null }
+        Move-Item -LiteralPath $part -Destination $Out -Force
+        $size = [math]::Round((Get-Item $Out).Length / 1MB, 1)
+        Write-Log "直链媒体已直接下载: $Out ($size MB)"
+        try { Remove-Item $Work -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+        [pscustomobject]@{ Ok = $true; Out = $Out; MB = $size; Segments = 0; Failed = 0 }
+        return
+    }
+    $segments = @(Resolve-Segments -ManifestUrl $manifestUrl -Text $text)
     Write-Log "清单解析: $($segments.Count) 个分片"
 }
 

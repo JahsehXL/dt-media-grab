@@ -148,12 +148,14 @@ Python 3.9+ (mitmproxy is auto-installed); ffmpeg is optional. MIT licensed.
 
 - 客户端可能不读系统代理：去找它自己的代理设置，填 `127.0.0.1:8081`；
 - 也可能是证书没生效：完全退出客户端再打开；
-- 看 `state\run.log` 里有没有 `M3U8` 记录。
+- 看 `state\run.log` 里有没有 `MEDIA` 记录。
 
 **抓到了但下载失败 / 403**
 
 - 大概率是签名编码问题，已在 `capture.py` 和 `worker.ps1` 两处还原编码，若换了别的 CDN 需要按它的规则调整；
 - 也可能是签名过期：清单拿到就尽快下，别隔太久。
+- 新版钉钉播放器可能不再给 `.m3u8`，而是直接给 `video/mp4` 的直链（路径以 `.mp4` 结尾、带 `Expires/Signature`）。`worker.ps1` 会先探测响应：是 m3u8 就按分片下载，是直链媒体就整段落盘，不会再拿 MP4 二进制去当清单解析。
+- 旧版本报 `Invalid URI: A Dos path must be rooted` / `The hostname could not be parsed` 就是拿直链 MP4 当清单解析导致的，已修复。
 
 **文件名是 `video_20261210_123456.mp4`**
 
@@ -197,6 +199,7 @@ downloads/         输出目录（已 gitignore）
 - 画质：客户端给的转码档 856×480 / 640×480，H.264 + AAC，无二次损失
 - 环境：Windows 11 + PowerShell 7.6 + mitmproxy 12.x + ffmpeg 7.1
 - HLS（`.m3u8` + TS 分片），含「主清单 → 子清单」两级结构
+- 直链 MP4：新版钉钉播放器对部分课程直接返回 `video/mp4`（`playVideo/...mp4?Expires=...#`，整段文件），`worker.ps1` 自动识别并整段下载，文件名仍取自窗口标题
 
 其他客户端原理相同（HTTP 代理 + HLS），但没有逐一验证过；换成别的客户端时，
 把 `-Hosts` 改成它请求的域名关键字即可。
