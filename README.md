@@ -19,12 +19,6 @@ remuxes them losslessly with ffmpeg. No screen recording, no virtual audio devic
 Double-click `start.cmd`, open each video once, double-click `stop.cmd`. Requires PowerShell 7 and
 Python 3.9+ (mitmproxy is auto-installed); ffmpeg is optional. MIT licensed.
 
-### 和录屏方式的区别
-
-- 录屏需要从头播放到尾，画面会二次压缩，还要处理系统声音。
-- 本工具在客户端播放时记下它请求的媒体地址，之后直接下载该媒体文件，不用一直看到结束，音轨随原文件保留。
-- 只能拿到客户端本来就能播放的流，画质取决于客户端给出的档位。
-
 ---
 
 ## 快速开始
